@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'balance.dart' if (dart.library.js_interop) 'web_balance.dart';
 import 'game.dart';
-import 'shop_scene.dart';
+import 'pet_lane.dart';
+import 'shop_browser.dart' if (dart.library.js_interop) 'web_shop_browser.dart';
 import 'shop_chrome.dart';
+import 'shop_scene.dart';
 import 'sound.dart';
 import 'style.dart';
 
@@ -55,9 +57,10 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
   Timer? _timer;
   Timer? _feedbackDeadline;
   bool _hasError = false;
-  bool _soundEnabled = true;
-  bool _started = !kIsWeb;
-  bool _starting = false;
+  bool _imageLoadFailed = false;
+  bool _soundEnabled = !kIsWeb;
+  bool _webSoundUnlocked = false;
+  bool _unlockingSound = false;
   bool _active = true;
   bool _feedbackVisualDone = false;
   bool _feedbackAudioDone = false;
@@ -70,19 +73,80 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
   }
 
   Future<void> _open() async {
-    if (_hasError) setState(() => _hasError = false);
+    if (_hasError || _imageLoadFailed) {
+      setState(() {
+        _hasError = false;
+        _imageLoadFailed = false;
+      });
+    }
+    final int balance;
     try {
-      final balance = await _balance.read();
-      if (!mounted) return;
-      setState(() => _shop = ShopGame(balance: balance));
-      if (_started) {
-        _audio.setPlaying(_soundEnabled && _active);
-        _arrive();
-      }
+      balance = await _balance.read();
     } catch (error) {
       debugPrint('Opening the register: $error');
-      if (mounted) setState(() => _hasError = true);
+      if (!mounted) return;
+      setState(() => _hasError = true);
+      await _reportStartupAfterFrame();
+      return;
     }
+    if (!mounted) return;
+    final shop = ShopGame(balance: balance);
+    if (kIsWeb) {
+      prepareOpeningAudio(shop.order.audio);
+      try {
+        await _loadOpeningImages(shop);
+      } catch (error) {
+        debugPrint('Loading opening images: $error');
+        if (!mounted) return;
+        setState(() => _imageLoadFailed = true);
+        await _reportStartupAfterFrame(failed: true);
+        return;
+      }
+      if (!mounted) return;
+    }
+    setState(() {
+      _shop = shop;
+      if (kIsWeb) _soundEnabled = _webSoundUnlocked = audioCanStart();
+    });
+    _audio.setPlaying(_soundEnabled && _active);
+    await _reportStartupAfterFrame();
+    if (mounted) _arrive();
+  }
+
+  Future<void> _loadOpeningImages(ShopGame shop) async {
+    final customer = shop.order.customer.name;
+    final paths = [
+      'assets/scene/room.webp',
+      'assets/scene/leaves.webp',
+      'assets/scene/shelf.webp',
+      'assets/scene/tabletop.webp',
+      'assets/scene/register.webp',
+      for (final fruit in shop.shelf) fruit.image,
+      'assets/poses/$customer-wait1.webp',
+      'assets/poses/$customer-wait2.webp',
+      for (final pet in PetKind.values) ...[
+        'assets/pets/${pet.name}0.webp',
+        'assets/pets/${pet.name}1.webp',
+      ],
+    ];
+    await Future.wait(
+      paths.map((path) async {
+        Object? failure;
+        await precacheImage(
+          AssetImage(path),
+          context,
+          onError: (error, _) => failure = error,
+        );
+        if (failure case final error?) throw error;
+      }),
+      eagerError: true,
+    );
+  }
+
+  Future<void> _reportStartupAfterFrame({bool failed = false}) async {
+    if (!kIsWeb) return;
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) reportShopStartup(failed: failed);
   }
 
   @override
@@ -90,7 +154,7 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
     final active = state == AppLifecycleState.resumed;
     if (_active == active) return;
     setState(() => _active = active);
-    if (_shop == null || !_started) return;
+    if (_shop == null) return;
     _audio.setPlaying(_soundEnabled && active);
     if (active) _schedule();
     if (!active) _timer?.cancel();
@@ -106,13 +170,13 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
   }
 
   void _toggleSound() {
-    if (_starting) return;
-    if (kIsWeb && _started && !_soundEnabled) {
-      unawaited(_enableWebSound());
+    if (_unlockingSound) return;
+    if (kIsWeb && !_soundEnabled) {
+      unawaited(_enableWebSound(_playOrder, showError: true));
       return;
     }
     setState(() => _soundEnabled = !_soundEnabled);
-    if (_started && _shop != null) {
+    if (_shop != null) {
       _audio.setPlaying(_soundEnabled && _active);
     }
   }
@@ -127,35 +191,26 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _enableWebSound() async {
-    setState(() => _starting = true);
+  Future<void> _enableWebSound(
+    VoidCallback play, {
+    bool showError = false,
+  }) async {
+    if (_unlockingSound) return;
+    _unlockingSound = true;
     final enabled = await _tryUnlockAudio();
     if (!mounted) return;
+    _unlockingSound = false;
     setState(() {
-      _starting = false;
       _soundEnabled = enabled;
+      if (enabled) _webSoundUnlocked = true;
     });
     _audio.setPlaying(enabled && _active);
     if (enabled) {
-      _repeatOrder();
-    } else {
+      play();
+    } else if (showError) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('暂时无法播放声音，请再试一次。')));
     }
-  }
-
-  Future<void> _startWebShop() async {
-    if (_started || _starting || _shop == null) return;
-    setState(() => _starting = true);
-    final enabled = _soundEnabled && await _tryUnlockAudio();
-    if (!mounted) return;
-    setState(() {
-      _starting = false;
-      _started = true;
-      _soundEnabled = enabled;
-    });
-    _audio.setPlaying(enabled && _active);
-    _arrive();
   }
 
   Duration _motion(Duration duration) =>
@@ -204,19 +259,35 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
   void _arrive() {
     _after(_motion(ShopTiming.arrival), () {
       setState(_shop!.arrive);
-      _repeatOrder();
+      _playOrder();
     });
   }
 
   void _repeatOrder() {
+    if (kIsWeb && !_webSoundUnlocked) {
+      unawaited(_enableWebSound(_playOrder));
+      return;
+    }
+    _playOrder();
+  }
+
+  void _playOrder() {
     final shop = _shop;
     if (shop == null || !shop.waiting || !_active || !_soundEnabled) return;
     unawaited(_audio.speak(shop.order.audio));
   }
 
   void _pronounce(Fruit fruit) {
-    if (_active && _soundEnabled && (_shop?.waiting ?? false)) {
-      unawaited(_audio.speak(fruit.wordAudio, word: true));
+    void play() {
+      if (_active && _soundEnabled && (_shop?.waiting ?? false)) {
+        unawaited(_audio.speak(fruit.wordAudio, word: true));
+      }
+    }
+
+    if (kIsWeb && !_webSoundUnlocked) {
+      unawaited(_enableWebSound(play));
+    } else {
+      play();
     }
   }
 
@@ -296,12 +367,12 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (shop == null || !_started)
+            if (shop == null && !kIsWeb)
               const Image(
                 image: AssetImage('assets/scene/room.webp'),
                 fit: BoxFit.cover,
               )
-            else
+            else if (shop != null)
               ShopScene(
                 game: shop,
                 active: _active,
@@ -310,30 +381,24 @@ class _ShopState extends State<_Shop> with WidgetsBindingObserver {
                 onDrop: _drop,
                 onEffect: _audio.effect,
               ),
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 10,
-              left: MediaQuery.paddingOf(context).left + 14,
-              right: MediaQuery.paddingOf(context).right + 14,
-              child: ShopChrome(
-                soundEnabled: _soundEnabled,
-                onToggle: _toggleSound,
+            if (!kIsWeb || shop != null)
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 10,
+                left: MediaQuery.paddingOf(context).left + 14,
+                right: MediaQuery.paddingOf(context).right + 14,
+                child: ShopChrome(
+                  soundEnabled: _soundEnabled,
+                  onToggle: _toggleSound,
+                ),
               ),
-            ),
             if (shop == null)
               Center(
-                child: _hasError
+                child: _hasError || _imageLoadFailed
                     ? FilledButton(
                         onPressed: _open,
-                        child: const Text('重新打开收银机'),
+                        child: Text(_imageLoadFailed ? '重新加载' : '重新打开收银机'),
                       )
                     : const CircularProgressIndicator(),
-              ),
-            if (shop != null && !_started)
-              Center(
-                child: FilledButton(
-                  onPressed: _starting ? null : _startWebShop,
-                  child: const Text('开始营业'),
-                ),
               ),
             if (shop != null && _hasError)
               Align(

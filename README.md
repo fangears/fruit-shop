@@ -28,9 +28,13 @@ flutter run -d chrome
 python3 -m http.server 8080 --directory build/web
 ```
 
-用浏览器打开 [http://localhost:8080](http://localhost:8080)，点「开始营业」启用声音。音量开关右侧的按钮可进入或退出全屏，支持情况取决于浏览器。网页版用 IndexedDB 在同一浏览器和站点下保存余额。
+用浏览器打开 [http://localhost:8080](http://localhost:8080)，首屏加载完成后自动营业。浏览器限制自动播放时，点水果、顾客或声音按钮启用声音。音量开关右侧的按钮可进入或退出全屏，支持情况取决于浏览器。网页版用 IndexedDB 在同一浏览器和站点下保存余额。
 
 将 `build/web/` 的全部内容用 HTTPS 静态托管。部署到子路径时，在构建脚本后传入 `--base-href /子路径/`。首次联网打开并看到「可离线使用」后，可以在同一站点断网重开。离线缓存适用于 HTTPS 和本机 localhost 的发布构建。
+
+执行发布构建时，如果 `dist/fruit-shop-0.2.1.apk` 存在，脚本会将它复制到网页发布目录的 `downloads/` 下，并在 Android 浏览器上启用下载按钮。APK 不参与离线预缓存。
+
+腾讯云站点使用 `./scripts/build_web.sh --base-href /fruit-shop/` 构建，游戏和离线缓存均使用 `/fruit-shop/` 路径。Nginx 的根路径临时跳转到 `/fruit-shop/`，有独立首页后可调整根路径配置。旧根路径的 `/shop_offline.js` 提供 `scripts/retire-root-worker.js`，用于注销曾部署在根路径的游戏离线服务。
 
 网页中文界面使用 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 的字符子集。[字体许可证](assets/fonts/OFL-NotoSansSC.txt)
 

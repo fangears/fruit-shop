@@ -10,8 +10,128 @@
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
   <title>水果小店</title>
+  <style>
+    #shop-loading {
+      --animal-size: clamp(34px, 9vw, 70px);
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      overflow: hidden;
+      background: #fff1d7;
+      color: #59341d;
+    }
+    .shop-loading-train {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      display: flex;
+      gap: 20px;
+      animation: shop-loading-run 5.6s linear -1.7s infinite;
+    }
+    .shop-loading-train + .shop-loading-train { animation-delay: -4.5s; }
+    .shop-loading-animal {
+      display: block;
+      width: var(--animal-size);
+      height: var(--animal-size);
+      object-fit: contain;
+      animation: shop-loading-step .22s ease-in-out infinite alternate;
+    }
+    .shop-loading-animal:nth-child(2) { animation-delay: -.11s; }
+    .shop-loading-animal:nth-child(3) { animation-delay: -.22s; }
+    #shop-reload {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 52px;
+      height: 52px;
+      border: 0;
+      border-radius: 50%;
+      background: #6e4325;
+      color: #fff1d7;
+      cursor: pointer;
+      transform: translate(-50%, -50%);
+    }
+    #shop-reload::before {
+      content: "";
+      position: absolute;
+      inset: 15px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+    }
+    #shop-reload::after {
+      content: "";
+      position: absolute;
+      top: 15px;
+      right: 13px;
+      border-top: 5px solid transparent;
+      border-bottom: 5px solid transparent;
+      border-left: 6px solid currentColor;
+      transform: rotate(45deg);
+    }
+    @keyframes shop-loading-run {
+      from { transform: translate(-100%, -50%); }
+      to { transform: translate(100vw, -50%); }
+    }
+    @keyframes shop-loading-step {
+      from { transform: translateY(0) rotate(2deg); }
+      to { transform: translateY(-5px) rotate(-3deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .shop-loading-train {
+        left: 50%;
+        animation: none;
+        transform: translate(-50%, -50%);
+      }
+      .shop-loading-train + .shop-loading-train { display: none; }
+      .shop-loading-animal { animation: none; }
+    }
+  </style>
 </head>
 <body>
-  <script src="flutter_bootstrap.js" async></script>
+  <div id="shop-loading" aria-busy="true">
+    <div id="shop-loading-animals" aria-hidden="true">
+      <div class="shop-loading-train">
+        <img class="shop-loading-animal" src="assets/assets/pets/cat1.webp" alt="">
+        <img class="shop-loading-animal" src="assets/assets/pets/dog1.webp" alt="">
+        <img class="shop-loading-animal" src="assets/assets/pets/rabbit1.webp" alt="">
+      </div>
+      <div class="shop-loading-train">
+        <img class="shop-loading-animal" src="assets/assets/pets/cat1.webp" alt="">
+        <img class="shop-loading-animal" src="assets/assets/pets/dog1.webp" alt="">
+        <img class="shop-loading-animal" src="assets/assets/pets/rabbit1.webp" alt="">
+      </div>
+    </div>
+    <button id="shop-reload" type="button" aria-label="重新加载" hidden></button>
+  </div>
+  <script>
+    (() => {
+      const overlay = document.getElementById('shop-loading');
+      const animals = document.getElementById('shop-loading-animals');
+      const reload = document.getElementById('shop-reload');
+      const showRetry = () => {
+        animals.hidden = true;
+        overlay.setAttribute('aria-busy', 'false');
+        reload.hidden = false;
+      };
+      const timeout = setTimeout(showRetry, 90000);
+      window.addEventListener('fruit-shop-load-error', () => {
+        clearTimeout(timeout);
+        showRetry();
+      });
+      window.addEventListener('fruit-shop-ready', () => {
+        clearTimeout(timeout);
+        overlay.remove();
+      }, { once: true });
+      reload.addEventListener('click', () => location.reload());
+
+      const bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js';
+      bootstrap.addEventListener('error', () => {
+        window.dispatchEvent(new Event('fruit-shop-load-error'));
+      });
+      document.body.append(bootstrap);
+    })();
+  </script>
 </body>
 </html>

@@ -6,8 +6,32 @@ import 'package:web/web.dart' as web;
 
 import 'sound_player.dart';
 
-// All playback uses the context unlocked by the same user gesture.
 web.AudioContext? _context;
+final _openingAudio = <String, Future<ByteData?>>{};
+
+bool audioCanStart() {
+  try {
+    return (_context ??= web.AudioContext()).state == 'running';
+  } catch (_) {
+    return false;
+  }
+}
+
+void prepareOpeningAudio(String order) {
+  for (final asset in ['sounds/music/shop.m4a', order]) {
+    _openingAudio.putIfAbsent(asset, () async {
+      try {
+        return await _loadAudio(asset);
+      } catch (error) {
+        // Opening the shop does not depend on the audio request succeeding.
+        return null;
+      }
+    });
+  }
+}
+
+Future<ByteData> _loadAudio(String asset) =>
+    rootBundle.load('assets/$asset').timeout(const Duration(seconds: 12));
 
 Future<void> unlockAudio() async {
   final context = _context ??= web.AudioContext();
@@ -16,16 +40,20 @@ Future<void> unlockAudio() async {
   }
 }
 
-ShopPlayer createPlayer() => _WebPlayer();
+ShopPlayer createPlayer(ShopTrack track) => _WebPlayer(track);
 
 class _WebPlayer implements ShopPlayer {
+  _WebPlayer(this._track) : _volume = _track == ShopTrack.voice ? .65 : 1;
+
+  final ShopTrack _track;
   final _completion = StreamController<void>.broadcast();
   web.AudioBuffer? _buffer;
   web.AudioBufferSourceNode? _source;
   web.GainNode? _gain;
+  web.GainNode? _fade;
   String? _asset;
   bool _loop = false;
-  double _volume = 1;
+  double _volume;
   double _offset = 0;
   double _startedAt = 0;
 
@@ -41,7 +69,7 @@ class _WebPlayer implements ShopPlayer {
   @override
   Future<void> setSource(String asset) async {
     if (_asset == asset) return;
-    final bytes = await rootBundle.load('assets/$asset');
+    final bytes = await _openingAudio.remove(asset) ?? await _loadAudio(asset);
     final data = Uint8List.fromList(
       bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
     ).buffer.toJS;
@@ -53,7 +81,12 @@ class _WebPlayer implements ShopPlayer {
   @override
   Future<void> setVolume(double value) async {
     _volume = value;
-    _gain?.gain.value = value;
+    final volume = _gain?.gain;
+    if (volume != null && _source != null) {
+      final now = _context!.currentTime;
+      volume.cancelScheduledValues(now);
+      volume.setTargetAtTime(value, now, .06);
+    }
   }
 
   @override
@@ -65,11 +98,22 @@ class _WebPlayer implements ShopPlayer {
       await unlockAudio();
     }
     final gain = _gain ??= context.createGain()..connect(context.destination);
-    gain.gain.value = _volume;
+    final fade = _fade ??= context.createGain()..connect(gain);
+    final now = context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(_volume, now);
+    fade.gain.cancelScheduledValues(now);
+    fade.gain.setValueAtTime(0, now);
+    final fadeIn = switch (_track) {
+      ShopTrack.music => 1.2,
+      ShopTrack.voice => .08,
+      ShopTrack.effect => .05,
+    };
+    fade.gain.linearRampToValueAtTime(1, now + fadeIn);
     final source = context.createBufferSource()
       ..buffer = _buffer
       ..loop = _loop
-      ..connect(gain);
+      ..connect(fade);
     source.onended = ((web.Event _) {
       if (_source != source) return;
       _source = null;
@@ -77,8 +121,8 @@ class _WebPlayer implements ShopPlayer {
       source.disconnect();
       _completion.add(null);
     }).toJS;
-    _startedAt = context.currentTime;
-    source.start(0, _offset);
+    _startedAt = now;
+    source.start(now, _offset);
     _source = source;
   }
 
@@ -108,6 +152,7 @@ class _WebPlayer implements ShopPlayer {
   @override
   Future<void> dispose() async {
     _stopSource();
+    _fade?.disconnect();
     _gain?.disconnect();
     await _completion.close();
   }

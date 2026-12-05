@@ -3,13 +3,19 @@ importScripts('offline_manifest.js');
 const scope = self.registration.scope;
 const prefix = `fruit-shop:${scope}:`;
 const cacheName = prefix + self.fruitShopRelease.version;
+const downloadsPath = new URL('downloads/', scope).pathname;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(
-    self.fruitShopRelease.files.map((path) => new Request(new URL(path, scope), {
-      cache: 'reload',
-    })),
-  )));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    const files = self.fruitShopRelease.files;
+    const batchSize = 2;
+    for (let i = 0; i < files.length; i += batchSize) {
+      await cache.addAll(files.slice(i, i + batchSize).map((path) =>
+        new Request(new URL(path, scope), { cache: 'reload', priority: 'low' }),
+      ));
+    }
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -25,6 +31,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || !request.url.startsWith(scope)) return;
   const url = new URL(request.url);
+  if (url.pathname.startsWith(downloadsPath)) return;
   const index = new URL('index.html', scope);
   const key = request.mode === 'navigate' &&
     (url.pathname === new URL(scope).pathname || url.pathname === index.pathname)

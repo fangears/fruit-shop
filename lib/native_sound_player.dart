@@ -4,7 +4,11 @@ import 'sound_player.dart';
 
 Future<void> unlockAudio() async {}
 
-ShopPlayer createPlayer() => _NativePlayer();
+bool audioCanStart() => true;
+
+void prepareOpeningAudio(String order) {}
+
+ShopPlayer createPlayer(ShopTrack track) => _NativePlayer();
 
 class _NativePlayer implements ShopPlayer {
   final _player = AudioPlayer();

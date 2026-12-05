@@ -8,7 +8,7 @@ import 'sound_player.dart';
 
 export 'native_sound_player.dart'
     if (dart.library.js_interop) 'web_sound_player.dart'
-    show unlockAudio;
+    show audioCanStart, prepareOpeningAudio, unlockAudio;
 
 abstract interface class ShopSound {
   void setPlaying(bool enabled);
@@ -26,8 +26,8 @@ class _Speech {
 }
 
 class ShopAudio implements ShopSound {
-  final _music = createPlayer();
-  final _voice = createPlayer();
+  final _music = createPlayer(ShopTrack.music);
+  final _voice = createPlayer(ShopTrack.voice);
   final _effects = <String, ShopPlayer>{};
   final _effectRequests = <String, int>{};
   StreamSubscription<void>? _completion;
@@ -148,7 +148,7 @@ class ShopAudio implements ShopSound {
       if (!_enabled || _effectRequests[name] != request) return;
       var player = _effects[name];
       if (player == null) {
-        player = createPlayer();
+        player = createPlayer(ShopTrack.effect);
         _effects[name] = player;
         await player.configure();
         await player.setVolume(0.36);

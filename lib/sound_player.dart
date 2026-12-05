@@ -1,3 +1,5 @@
+enum ShopTrack { music, voice, effect }
+
 abstract interface class ShopPlayer {
   Stream<void> get onPlayerComplete;
   Future<void> configure();
