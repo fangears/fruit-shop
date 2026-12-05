@@ -58,29 +58,12 @@ class ShopChrome extends StatelessWidget {
           key: const ValueKey('android-download'),
           label: '下载安卓 APP',
           onPressed: () {
-            showDialog<void>(
-              context: context,
-              builder: (dialogContext) => AlertDialog(
-                title: const Text('下载安卓 APP'),
-                content: const Text('下载开始后，可在浏览器的下载列表中查看进度。'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    child: const Text('取消'),
-                  ),
-                  FilledButton(
-                    onPressed: () {
-                      downloadAndroidApp();
-                      Navigator.of(dialogContext).pop();
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(const SnackBar(content: Text('已请求下载')));
-                    },
-                    child: const Text('下载 APK'),
-                  ),
-                ],
-              ),
-            );
+            downloadAndroidApp();
+            ScaffoldMessenger.of(context)
+              ..removeCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(content: Text('已发起下载，可在浏览器下载列表查看进度。')),
+              );
           },
           icon: Icons.download_rounded,
         ),
