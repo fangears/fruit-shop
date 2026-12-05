@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "水果小店",
+  "short_name": "水果小店",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fff1d7",
+  "theme_color": "#fff1d7",
+  "description": "听英语点单，拖动水果，经营自己的水果小店。",
+  "icons": [
+    {"src": "icons/Icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/Icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}
